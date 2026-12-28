@@ -29,6 +29,7 @@
   // Rest timer state
   let timerDefaultSeconds = settings.defaultRestSeconds;
   let timerRemaining = settings.defaultRestSeconds;
+  let timerEndAt = null;
   let timerContextLabel = '預設組間休息';
   let timerInterval = null;
 
@@ -84,6 +85,7 @@
   // Settings Modal DOM
   const settingsModal = document.getElementById('settings-modal');
   const settingAutoRest = document.getElementById('setting-auto-rest');
+  const settingRestNotify = document.getElementById('setting-rest-notify');
   const settingDefaultRest = document.getElementById('setting-default-rest');
   const gistTokenInput = document.getElementById('gist-token-input');
   const syncStatusBadge = document.getElementById('sync-status-badge');
@@ -119,6 +121,7 @@
     return {
       defaultRestSeconds: Number(saved.defaultRestSeconds) > 0 ? Number(saved.defaultRestSeconds) : 90,
       autoStartRest: saved.autoStartRest !== false,
+      restNotification: saved.restNotification !== false,
       exerciseRestOverrides:
         saved.exerciseRestOverrides && typeof saved.exerciseRestOverrides === 'object'
           ? saved.exerciseRestOverrides
@@ -327,29 +330,87 @@
     }
   }
 
+  function requestNotificationPermissionIfNeeded() {
+    if (!settings.restNotification || !('Notification' in window)) return;
+    if (Notification.permission === 'default') {
+      Notification.requestPermission().catch(() => {});
+    }
+  }
+
+  function sendRestFinishedNotification() {
+    if (!settings.restNotification || !('Notification' in window)) return;
+    if (Notification.permission !== 'granted') return;
+
+    const title = '組間休息結束';
+    const body = `${timerContextLabel}時間到，準備下一組！`;
+    const options = {
+      body,
+      icon: 'icons/icon-192.png',
+      badge: 'icons/icon-192.png',
+      tag: 'fitlog-rest-timer',
+      renotify: true,
+    };
+
+    if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+      navigator.serviceWorker.ready
+        .then((reg) => reg.showNotification(title, options))
+        .catch(() => {
+          try {
+            new Notification(title, options);
+          } catch {
+            // Ignore if browser restricts direct Notification constructor
+          }
+        });
+    } else {
+      try {
+        new Notification(title, options);
+      } catch {
+        // Ignore if browser restricts direct Notification constructor
+      }
+    }
+  }
+
+  function finishTimer() {
+    clearInterval(timerInterval);
+    timerInterval = null;
+    timerEndAt = null;
+    timerRemaining = 0;
+    playBeep();
+    sendRestFinishedNotification();
+    showToast('休息時間結束，準備下一組！');
+    updateTimerUI();
+  }
+
+  function syncTimerFromClock() {
+    if (!timerEndAt) return;
+    const left = Math.ceil((timerEndAt - Date.now()) / 1000);
+    if (left <= 0) {
+      finishTimer();
+    } else if (left !== timerRemaining) {
+      timerRemaining = left;
+      updateTimerUI();
+    }
+  }
+
   function startCountdown() {
     clearInterval(timerInterval);
     if (timerRemaining <= 0) {
       timerRemaining = timerDefaultSeconds;
     }
-    timerInterval = setInterval(() => {
-      timerRemaining -= 1;
-      if (timerRemaining <= 0) {
-        clearInterval(timerInterval);
-        timerInterval = null;
-        timerRemaining = 0;
-        playBeep();
-        showToast('休息時間結束，準備下一組！');
-      }
-      updateTimerUI();
-    }, 1000);
+    requestNotificationPermissionIfNeeded();
+    timerEndAt = Date.now() + timerRemaining * 1000;
+    timerInterval = setInterval(syncTimerFromClock, 250);
     updateTimerUI();
   }
 
   function startOrPauseTimer() {
     if (timerInterval) {
+      if (timerEndAt) {
+        timerRemaining = Math.max(0, Math.ceil((timerEndAt - Date.now()) / 1000));
+      }
       clearInterval(timerInterval);
       timerInterval = null;
+      timerEndAt = null;
       updateTimerUI();
       return;
     }
@@ -359,6 +420,7 @@
   function resetTimer(seconds = timerDefaultSeconds, label = timerContextLabel) {
     clearInterval(timerInterval);
     timerInterval = null;
+    timerEndAt = null;
     timerDefaultSeconds = seconds;
     timerRemaining = seconds;
     timerContextLabel = label;
@@ -1248,6 +1310,7 @@
       settings = {
         defaultRestSeconds: Number(remote.settings.defaultRestSeconds) > 0 ? Number(remote.settings.defaultRestSeconds) : 90,
         autoStartRest: remote.settings.autoStartRest !== false,
+        restNotification: remote.settings.restNotification !== false,
         exerciseRestOverrides:
           remote.settings.exerciseRestOverrides && typeof remote.settings.exerciseRestOverrides === 'object'
             ? remote.settings.exerciseRestOverrides
@@ -1842,8 +1905,19 @@
     resetTimer(timerDefaultSeconds, timerContextLabel);
   });
   document.getElementById('btn-timer-plus').addEventListener('click', () => {
-    timerRemaining += 30;
+    if (timerEndAt) {
+      timerEndAt += 30000;
+      timerRemaining = Math.max(0, Math.ceil((timerEndAt - Date.now()) / 1000));
+    } else {
+      timerRemaining += 30;
+    }
     updateTimerUI();
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      syncTimerFromClock();
+    }
   });
   document.querySelectorAll('.timer-preset').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -1854,6 +1928,7 @@
   // Settings Modal
   document.getElementById('btn-settings').addEventListener('click', () => {
     settingAutoRest.checked = settings.autoStartRest;
+    settingRestNotify.checked = settings.restNotification;
     settingDefaultRest.value = settings.defaultRestSeconds;
     gistTokenInput.value = gistSync.token;
     updateSyncUI('idle');
@@ -1904,6 +1979,20 @@
   settingAutoRest.addEventListener('change', () => {
     settings.autoStartRest = settingAutoRest.checked;
     saveSettings();
+  });
+
+  settingRestNotify.addEventListener('change', () => {
+    settings.restNotification = settingRestNotify.checked;
+    saveSettings();
+    if (settings.restNotification && 'Notification' in window) {
+      if (Notification.permission === 'default') {
+        Notification.requestPermission().then((perm) => {
+          showToast(perm === 'granted' ? '已開啟休息結束系統通知' : '通知權限未允許');
+        });
+      } else if (Notification.permission === 'denied') {
+        showToast('瀏覽器已封鎖通知，請至網站設定開啟');
+      }
+    }
   });
 
   settingDefaultRest.addEventListener('change', () => {
