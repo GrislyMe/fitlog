@@ -217,6 +217,29 @@
       </div>
 
       <hr class="divider" />
+
+      <div class="settings-section">
+        <div class="sync-header">
+          <span class="setting-label">☁️ GitHub Gist 雲端同步</span>
+          <span id="sync-status-badge" class="sync-badge">未連線</span>
+        </div>
+        <p class="modal-desc">
+          資料將同步到你 GitHub 帳號下的私密 Gist。
+          <a href="https://github.com/settings/tokens/new?scopes=gist&description=FitLog%20Sync" target="_blank" rel="noopener" class="inline-link">點此產生 gist 權限 Token ↗</a>
+        </p>
+        <div class="add-form">
+          <input type="password" id="gist-token-input" class="text-input" placeholder="貼上 GitHub Token (ghp_...)" autocomplete="off" />
+          <button type="button" id="btn-gist-sync" class="btn btn-primary btn-sm">同步</button>
+        </div>
+        <div id="sync-meta-text" class="sync-meta"></div>
+        <div id="sync-extra-actions" class="sync-extra-actions hidden">
+          <button type="button" id="btn-gist-pull" class="btn btn-xs btn-secondary">從雲端下載</button>
+          <button type="button" id="btn-gist-push" class="btn btn-xs btn-secondary">上傳覆蓋雲端</button>
+          <button type="button" id="btn-gist-disconnect" class="btn btn-xs btn-ghost">中斷連線</button>
+        </div>
+      </div>
+
+      <hr class="divider" />
       <p class="modal-desc">所有紀錄皆儲存在你的瀏覽器本機。建議定期匯出備份。</p>
       <div class="modal-actions">
         <button id="btn-export-json" class="btn btn-secondary full-width">下載備份檔 (JSON)</button>

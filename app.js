@@ -2,7 +2,11 @@
   const STORAGE_KEY = 'fitlog_workouts_v1';
   const ROUTINES_KEY = 'fitlog_routines_v1';
   const SETTINGS_KEY = 'fitlog_settings_v1';
+  const GIST_SYNC_KEY = 'fitlog_gist_sync_v1';
   const THEME_KEY = 'fitlog_theme_v1';
+
+  const GIST_FILENAME = 'fitlog-data.json';
+  const GIST_DESC = 'FitLog Cloud Sync Data';
 
   const PRESETS = {
     strength: ['臥推', '深蹲', '硬舉', '划船', '肩推', '引體向上', '下拉', '二頭彎舉', '三頭下壓', '核心'],
@@ -15,9 +19,12 @@
   let workouts = loadJSON(STORAGE_KEY, {});
   let routines = loadJSON(ROUTINES_KEY, []);
   let settings = loadSettings();
+  let gistSync = loadGistSync();
   let currentDate = formatDate(new Date());
   let currentType = 'strength';
   let currentView = 'log';
+  let autoPushTimer = null;
+  let isSyncing = false;
 
   // Rest timer state
   let timerDefaultSeconds = settings.defaultRestSeconds;
@@ -61,6 +68,10 @@
   const settingsModal = document.getElementById('settings-modal');
   const settingAutoRest = document.getElementById('setting-auto-rest');
   const settingDefaultRest = document.getElementById('setting-default-rest');
+  const gistTokenInput = document.getElementById('gist-token-input');
+  const syncStatusBadge = document.getElementById('sync-status-badge');
+  const syncMetaText = document.getElementById('sync-meta-text');
+  const syncExtraActions = document.getElementById('sync-extra-actions');
 
   // Rest Override Modal DOM
   const restModal = document.getElementById('rest-modal');
@@ -98,16 +109,39 @@
     };
   }
 
-  function saveWorkouts() {
+  function loadGistSync() {
+    const saved = loadJSON(GIST_SYNC_KEY, {});
+    return {
+      token: typeof saved.token === 'string' ? saved.token : '',
+      gistId: typeof saved.gistId === 'string' ? saved.gistId : '',
+      lastSyncAt: Number(saved.lastSyncAt) || 0,
+      localUpdatedAt: Number(saved.localUpdatedAt) || 0,
+    };
+  }
+
+  function saveGistSync() {
+    localStorage.setItem(GIST_SYNC_KEY, JSON.stringify(gistSync));
+  }
+
+  function markLocalChanged() {
+    gistSync.localUpdatedAt = Date.now();
+    saveGistSync();
+    scheduleAutoPush();
+  }
+
+  function saveWorkouts(skipSync = false) {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(workouts));
+    if (!skipSync) markLocalChanged();
   }
 
-  function saveRoutines() {
+  function saveRoutines(skipSync = false) {
     localStorage.setItem(ROUTINES_KEY, JSON.stringify(routines));
+    if (!skipSync) markLocalChanged();
   }
 
-  function saveSettings() {
+  function saveSettings(skipSync = false) {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    if (!skipSync) markLocalChanged();
   }
 
   function getDayData(dateStr) {
@@ -831,6 +865,229 @@
     if (viewName === 'stats') renderStatsView();
   }
 
+  // ---------- GitHub Gist Cloud Sync ----------
+  function formatClock(ts) {
+    if (!ts) return '';
+    const d = new Date(ts);
+    return d.toLocaleTimeString('zh-Hant', { hour12: false });
+  }
+
+  function updateSyncUI(state = 'idle', detail = '') {
+    const connected = Boolean(gistSync.token);
+    syncStatusBadge.className = 'sync-badge';
+    if (state === 'syncing') {
+      syncStatusBadge.classList.add('syncing');
+      syncStatusBadge.textContent = '同步中...';
+    } else if (state === 'error') {
+      syncStatusBadge.classList.add('error');
+      syncStatusBadge.textContent = '同步失敗';
+    } else if (connected) {
+      syncStatusBadge.classList.add('connected');
+      syncStatusBadge.textContent = '已連線';
+    } else {
+      syncStatusBadge.textContent = '未連線';
+    }
+
+    syncExtraActions.classList.toggle('hidden', !connected);
+    if (detail) {
+      syncMetaText.textContent = detail;
+    } else if (connected && gistSync.lastSyncAt) {
+      syncMetaText.textContent = `上次同步：${formatClock(gistSync.lastSyncAt)}`;
+    } else if (connected) {
+      syncMetaText.textContent = '已儲存 Token，點擊「同步」即可開始';
+    } else {
+      syncMetaText.textContent = '';
+    }
+  }
+
+  function gistHeaders(token) {
+    return {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/vnd.github+json',
+      'Content-Type': 'application/json',
+    };
+  }
+
+  async function findExistingFitLogGist(token) {
+    const res = await fetch('https://api.github.com/gists?per_page=50', {
+      headers: gistHeaders(token),
+    });
+    if (!res.ok) {
+      throw new Error(res.status === 401 ? 'Token 無效或權限不足（需勾選 gist）' : `GitHub API 錯誤 (${res.status})`);
+    }
+    const list = await res.json();
+    return (
+      list.find((g) => g.files && g.files[GIST_FILENAME] && g.description === GIST_DESC) ||
+      list.find((g) => g.files && g.files[GIST_FILENAME]) ||
+      null
+    );
+  }
+
+  async function fetchRemoteGist(token, gistId) {
+    const res = await fetch(`https://api.github.com/gists/${gistId}`, {
+      headers: gistHeaders(token),
+    });
+    if (!res.ok) {
+      if (res.status === 404) return null;
+      throw new Error(res.status === 401 ? 'Token 無效或已過期' : `讀取 Gist 失敗 (${res.status})`);
+    }
+    const data = await res.json();
+    const file = data.files && data.files[GIST_FILENAME];
+    if (!file) return null;
+
+    let rawText = file.content;
+    if (file.truncated && file.raw_url) {
+      const rawRes = await fetch(file.raw_url);
+      rawText = await rawRes.text();
+    }
+    return JSON.parse(rawText);
+  }
+
+  async function pushToGist(token, gistId) {
+    const updatedAt = gistSync.localUpdatedAt || Date.now();
+    const payload = {
+      version: 1,
+      updatedAt,
+      workouts,
+      routines,
+      settings,
+    };
+    const body = {
+      description: GIST_DESC,
+      files: {
+        [GIST_FILENAME]: {
+          content: JSON.stringify(payload, null, 2),
+        },
+      },
+    };
+
+    const url = gistId ? `https://api.github.com/gists/${gistId}` : 'https://api.github.com/gists';
+    const method = gistId ? 'PATCH' : 'POST';
+    if (!gistId) body.public = false;
+
+    const res = await fetch(url, {
+      method,
+      headers: gistHeaders(token),
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      throw new Error(res.status === 401 ? 'Token 無效或缺少 gist 權限' : `上傳失敗 (${res.status})`);
+    }
+    const data = await res.json();
+    gistSync.gistId = data.id;
+    gistSync.localUpdatedAt = updatedAt;
+    gistSync.lastSyncAt = Date.now();
+    saveGistSync();
+  }
+
+  function applyRemotePayload(remote) {
+    if (remote.workouts && typeof remote.workouts === 'object') {
+      workouts = remote.workouts;
+      saveWorkouts(true);
+    }
+    if (Array.isArray(remote.routines)) {
+      routines = remote.routines;
+      saveRoutines(true);
+    }
+    if (remote.settings && typeof remote.settings === 'object') {
+      settings = {
+        defaultRestSeconds: Number(remote.settings.defaultRestSeconds) > 0 ? Number(remote.settings.defaultRestSeconds) : 90,
+        autoStartRest: remote.settings.autoStartRest !== false,
+        exerciseRestOverrides:
+          remote.settings.exerciseRestOverrides && typeof remote.settings.exerciseRestOverrides === 'object'
+            ? remote.settings.exerciseRestOverrides
+            : {},
+      };
+      saveSettings(true);
+    }
+    gistSync.localUpdatedAt = Number(remote.updatedAt) || Date.now();
+    gistSync.lastSyncAt = Date.now();
+    saveGistSync();
+    if (!timerInterval) {
+      resetTimer(settings.defaultRestSeconds, '預設組間休息');
+    }
+    switchView(currentView);
+  }
+
+  async function syncWithGist(mode = 'auto', silent = false) {
+    const token = gistSync.token.trim();
+    if (!token || isSyncing) return;
+    if (!navigator.onLine) {
+      if (!silent) showToast('目前離線，連線後將自動同步');
+      return;
+    }
+
+    isSyncing = true;
+    updateSyncUI('syncing', '正在與 GitHub Gist 同步...');
+
+    try {
+      if (!gistSync.gistId) {
+        const existing = await findExistingFitLogGist(token);
+        if (existing) {
+          gistSync.gistId = existing.id;
+          saveGistSync();
+        }
+      }
+
+      if (mode === 'push') {
+        await pushToGist(token, gistSync.gistId);
+        updateSyncUI('idle');
+        if (!silent) showToast('已上傳同步到 GitHub Gist');
+        return;
+      }
+
+      let remote = null;
+      if (gistSync.gistId) {
+        remote = await fetchRemoteGist(token, gistSync.gistId);
+        if (!remote) {
+          gistSync.gistId = '';
+          saveGistSync();
+        }
+      }
+
+      if (mode === 'pull') {
+        if (!remote) {
+          updateSyncUI('idle', '雲端尚無資料');
+          if (!silent) showToast('雲端尚無可下載的資料');
+          return;
+        }
+        applyRemotePayload(remote);
+        updateSyncUI('idle');
+        if (!silent) showToast('已從雲端下載最新資料');
+        return;
+      }
+
+      // mode === 'auto'
+      const hasLocalData = Object.keys(workouts).length > 0 || routines.length > 0;
+      const remoteUpdatedAt = remote ? Number(remote.updatedAt) || 0 : 0;
+
+      if (remote && (!hasLocalData || remoteUpdatedAt > gistSync.localUpdatedAt)) {
+        applyRemotePayload(remote);
+        updateSyncUI('idle');
+        if (!silent) showToast('已從雲端同步最新紀錄');
+      } else {
+        await pushToGist(token, gistSync.gistId);
+        updateSyncUI('idle');
+        if (!silent) showToast('已同步到 GitHub Gist');
+      }
+    } catch (err) {
+      updateSyncUI('error', err.message || '同步發生錯誤');
+      if (!silent) showToast(err.message || '同步失敗');
+    } finally {
+      isSyncing = false;
+    }
+  }
+
+  function scheduleAutoPush() {
+    if (!gistSync.token) return;
+    clearTimeout(autoPushTimer);
+    autoPushTimer = setTimeout(() => {
+      if (navigator.onLine) {
+        syncWithGist('push', true);
+      }
+    }, 2500);
+  }
+
   // ---------- Export / Import ----------
   function downloadFile(content, filename, mimeType) {
     const blob = new Blob([content], { type: mimeType });
@@ -1304,7 +1561,44 @@
   document.getElementById('btn-settings').addEventListener('click', () => {
     settingAutoRest.checked = settings.autoStartRest;
     settingDefaultRest.value = settings.defaultRestSeconds;
+    gistTokenInput.value = gistSync.token;
+    updateSyncUI('idle');
     settingsModal.classList.remove('hidden');
+  });
+
+  document.getElementById('btn-gist-sync').addEventListener('click', () => {
+    const token = gistTokenInput.value.trim();
+    if (!token) {
+      showToast('請先貼上 GitHub Token');
+      return;
+    }
+    if (token !== gistSync.token) {
+      gistSync.token = token;
+      gistSync.gistId = '';
+      saveGistSync();
+    }
+    syncWithGist('auto', false);
+  });
+
+  document.getElementById('btn-gist-pull').addEventListener('click', () => {
+    if (!confirm('確定要以雲端資料覆蓋目前裝置的紀錄嗎？')) return;
+    syncWithGist('pull', false);
+  });
+
+  document.getElementById('btn-gist-push').addEventListener('click', () => {
+    if (!confirm('確定要以目前裝置的紀錄覆蓋雲端 Gist 嗎？')) return;
+    syncWithGist('push', false);
+  });
+
+  document.getElementById('btn-gist-disconnect').addEventListener('click', () => {
+    clearTimeout(autoPushTimer);
+    gistSync.token = '';
+    gistSync.gistId = '';
+    gistSync.lastSyncAt = 0;
+    saveGistSync();
+    gistTokenInput.value = '';
+    updateSyncUI('idle');
+    showToast('已中斷雲端同步連線');
   });
   document.getElementById('btn-close-modal').addEventListener('click', () => {
     settingsModal.classList.add('hidden');
@@ -1381,7 +1675,16 @@
   // Init
   initTheme();
   updateTimerUI();
+  updateSyncUI('idle');
   renderLogView();
+
+  // Auto-sync on launch & when coming back online
+  if (gistSync.token && navigator.onLine) {
+    syncWithGist('auto', true);
+  }
+  window.addEventListener('online', () => {
+    if (gistSync.token) syncWithGist('auto', true);
+  });
 
   // Register PWA Service Worker
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {

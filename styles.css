@@ -843,6 +843,58 @@ html, body {
   cursor: pointer;
 }
 
+.sync-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sync-badge {
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+}
+
+.sync-badge.connected {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.sync-badge.syncing {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.sync-badge.error {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.inline-link {
+  color: var(--primary);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.inline-link:hover {
+  text-decoration: underline;
+}
+
+.sync-meta {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.sync-extra-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
 .routine-editor-list {
   display: flex;
   flex-direction: column;
