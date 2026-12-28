@@ -133,7 +133,7 @@
         </div>
       </section>
 
-      <!-- VIEW 2: HISTORY -->
+      <!-- VIEW 3: HISTORY -->
       <section id="view-history" class="view">
         <div class="card search-card">
           <input
@@ -150,7 +150,7 @@
         </div>
       </section>
 
-      <!-- VIEW 3: STATS -->
+      <!-- VIEW 4: STATS & TRENDING -->
       <section id="view-stats" class="view">
         <div class="stats-grid">
           <div class="card stat-card">
@@ -167,11 +167,20 @@
           </div>
         </div>
 
-        <h2 class="section-title">各動作最佳紀錄</h2>
+        <div class="routines-top">
+          <h2 class="section-title" style="margin:0;">各動作重量趨勢</h2>
+          <span class="last-hint">點擊單項看成長曲線</span>
+        </div>
+        <input
+          type="search"
+          id="stats-search"
+          class="text-input"
+          placeholder="篩選動作名稱..."
+        />
         <div id="pr-list" class="pr-list"></div>
         <div id="stats-empty" class="empty-state hidden">
           <p class="empty-title">還沒有足夠的統計資料</p>
-          <p class="empty-sub">開始記錄訓練後，這裡會自動整理你的最佳成績。</p>
+          <p class="empty-sub">開始記錄訓練後，這裡會自動整理你的最佳成績與成長趨勢。</p>
         </div>
       </section>
     </main>
@@ -307,6 +316,49 @@
       <div class="modal-footer-row">
         <button type="button" id="btn-cancel-routine" class="btn btn-ghost">取消</button>
         <button type="button" id="btn-save-routine" class="btn btn-primary">儲存課表</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Exercise Trend Detail Modal -->
+  <div id="trend-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="trend-modal-title">
+    <div class="modal modal-lg card">
+      <div class="modal-header">
+        <div class="exercise-title-row">
+          <h2 id="trend-modal-title">動作趨勢</h2>
+          <span id="trend-modal-badge" class="badge">重訓</span>
+        </div>
+        <button id="btn-close-trend-modal" class="icon-btn" aria-label="關閉">✕</button>
+      </div>
+
+      <div class="trend-summary-grid">
+        <div class="trend-stat">
+          <span class="stat-label" id="trend-stat1-label">最高重量</span>
+          <strong id="trend-stat1-val" class="trend-stat-val">-</strong>
+        </div>
+        <div class="trend-stat">
+          <span class="stat-label" id="trend-stat2-label">最近一次</span>
+          <strong id="trend-stat2-val" class="trend-stat-val">-</strong>
+        </div>
+        <div class="trend-stat">
+          <span class="stat-label">累計成長</span>
+          <strong id="trend-stat3-val" class="trend-stat-val">-</strong>
+        </div>
+      </div>
+
+      <div id="trend-metric-bar" class="trend-metric-bar">
+        <div class="segmented" role="tablist" aria-label="圖表指標">
+          <button type="button" class="seg-btn active" data-trend-metric="maxWeight" role="tab">最大重量</button>
+          <button type="button" class="seg-btn" data-trend-metric="volume" role="tab">單次總容量</button>
+        </div>
+        <span id="trend-point-info" class="last-hint"></span>
+      </div>
+
+      <div id="trend-chart-wrap" class="trend-chart-wrap"></div>
+
+      <div class="trend-history-section">
+        <span class="field-label">歷史紀錄明細</span>
+        <div id="trend-session-list" class="trend-session-list"></div>
       </div>
     </div>
   </div>

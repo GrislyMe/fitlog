@@ -36,6 +36,8 @@
   let editingRestExId = null;
   let editingRoutineId = null;
   let draftRoutineExercises = [];
+  let activeTrendTarget = null; // { name, type }
+  let activeTrendMetric = 'maxWeight'; // 'maxWeight' | 'volume'
 
   // DOM refs
   const datePicker = document.getElementById('date-picker');
@@ -53,9 +55,24 @@
   const historySearch = document.getElementById('history-search');
   const historyListEl = document.getElementById('history-list');
   const historyEmptyEl = document.getElementById('history-empty');
+  const statsSearch = document.getElementById('stats-search');
   const prListEl = document.getElementById('pr-list');
   const statsEmptyEl = document.getElementById('stats-empty');
   const toastEl = document.getElementById('toast');
+
+  // Trend Detail Modal DOM
+  const trendModal = document.getElementById('trend-modal');
+  const trendModalTitle = document.getElementById('trend-modal-title');
+  const trendModalBadge = document.getElementById('trend-modal-badge');
+  const trendStat1Label = document.getElementById('trend-stat1-label');
+  const trendStat1Val = document.getElementById('trend-stat1-val');
+  const trendStat2Label = document.getElementById('trend-stat2-label');
+  const trendStat2Val = document.getElementById('trend-stat2-val');
+  const trendStat3Val = document.getElementById('trend-stat3-val');
+  const trendMetricBar = document.getElementById('trend-metric-bar');
+  const trendPointInfo = document.getElementById('trend-point-info');
+  const trendChartWrap = document.getElementById('trend-chart-wrap');
+  const trendSessionList = document.getElementById('trend-session-list');
 
   // Timer DOM
   const timerBar = document.getElementById('timer-bar');
@@ -682,9 +699,315 @@
       .join('');
   }
 
-  // ---------- Rendering: History View ----------
+  // ---------- Rendering: History & Trend Views ----------
+  function getExerciseSessions(name, type) {
+    const target = name.trim().toLowerCase();
+    const dates = Object.keys(workouts).sort();
+    const sessions = [];
+
+    for (const d of dates) {
+      const matched = (workouts[d].exercises || []).filter(
+        (ex) => ex.type === type && ex.name.trim().toLowerCase() === target
+      );
+      if (matched.length === 0) continue;
+
+      if (type === 'strength') {
+        const allSets = matched.flatMap((ex) => ex.sets || []);
+        const maxWeight = Math.max(0, ...allSets.map((s) => Number(s.weight) || 0));
+        const volume = allSets.reduce(
+          (sum, s) => sum + (Number(s.weight) || 0) * (Number(s.reps) || 0),
+          0
+        );
+        sessions.push({ date: d, maxWeight, volume, sets: allSets });
+      } else {
+        const duration = matched.reduce((sum, ex) => sum + (Number(ex.duration) || 0), 0);
+        const distance = matched.reduce((sum, ex) => sum + (Number(ex.distance) || 0), 0);
+        sessions.push({ date: d, duration, distance });
+      }
+    }
+    return sessions;
+  }
+
+  function renderSparklineSVG(values) {
+    if (values.length < 2) return '';
+    const w = 68;
+    const h = 28;
+    const pad = 3;
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    const span = max - min || 1;
+    const pts = values
+      .map((v, i) => {
+        const x = pad + (i / (values.length - 1)) * (w - pad * 2);
+        const y = h - pad - ((v - min) / span) * (h - pad * 2);
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      })
+      .join(' ');
+    return `
+      <svg class="sparkline-svg" viewBox="0 0 ${w} ${h}" aria-hidden="true">
+        <polyline fill="none" stroke="var(--primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="${pts}" />
+      </svg>
+    `;
+  }
+
+  function renderTrendListView(query, containerEl, emptyEl) {
+    const map = new Map();
+    const dates = Object.keys(workouts).sort();
+    for (const d of dates) {
+      for (const ex of workouts[d].exercises || []) {
+        const cleanName = ex.name.trim();
+        if (query && !cleanName.toLowerCase().includes(query)) continue;
+        const key = `${ex.type}::${cleanName.toLowerCase()}`;
+        if (!map.has(key)) {
+          map.set(key, { name: cleanName, type: ex.type });
+        }
+      }
+    }
+
+    const entries = Array.from(map.values())
+      .map((item) => {
+        const sessions = getExerciseSessions(item.name, item.type);
+        const series =
+          item.type === 'strength'
+            ? sessions.map((s) => s.maxWeight)
+            : sessions.map((s) => s.duration);
+        const firstVal = series[0] || 0;
+        const lastVal = series[series.length - 1] || 0;
+        const bestVal = Math.max(0, ...series);
+        const diff = lastVal - firstVal;
+        return {
+          ...item,
+          sessionsCount: sessions.length,
+          lastDate: sessions[sessions.length - 1]?.date || '',
+          series,
+          firstVal,
+          lastVal,
+          bestVal,
+          diff,
+        };
+      })
+      .sort((a, b) => b.sessionsCount - a.sessionsCount || b.lastDate.localeCompare(a.lastDate));
+
+    if (entries.length === 0) {
+      containerEl.innerHTML = '';
+      emptyEl.classList.remove('hidden');
+      return;
+    }
+
+    emptyEl.classList.add('hidden');
+    containerEl.innerHTML = entries
+      .map((item) => {
+        const unit = item.type === 'strength' ? 'kg' : '分';
+        const diffText =
+          item.sessionsCount < 2
+            ? '1 次紀錄'
+            : item.diff > 0
+              ? `+${Number(item.diff.toFixed(1))} ${unit}`
+              : item.diff < 0
+                ? `${Number(item.diff.toFixed(1))} ${unit}`
+                : '持平';
+        const diffClass = item.diff > 0 ? 'up' : 'flat';
+
+        return `
+          <div class="card trend-card" data-trend-name="${escapeHtml(item.name)}" data-trend-type="${item.type}">
+            <div>
+              <div class="exercise-title-row">
+                <span class="pr-name">${escapeHtml(item.name)}</span>
+                <span class="badge">${item.type === 'strength' ? '重訓' : '有氧'}</span>
+              </div>
+              <div class="pr-sub">${item.sessionsCount} 次 · 最高 ${item.bestVal} ${unit}</div>
+            </div>
+            <div class="trend-card-right">
+              ${renderSparklineSVG(item.series)}
+              <div style="text-align:right;">
+                <div class="pr-best">${item.lastVal} ${unit}</div>
+                <div class="trend-delta ${diffClass}">${escapeHtml(diffText)}</div>
+              </div>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  function openTrendModal(name, type) {
+    activeTrendTarget = { name, type };
+    activeTrendMetric = 'maxWeight';
+    document.querySelectorAll('[data-trend-metric]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.trendMetric === 'maxWeight');
+    });
+    renderTrendModal();
+    trendModal.classList.remove('hidden');
+  }
+
+  function renderTrendModal() {
+    if (!activeTrendTarget) return;
+    const { name, type } = activeTrendTarget;
+    const sessions = getExerciseSessions(name, type);
+
+    trendModalTitle.textContent = name;
+    trendModalBadge.textContent = type === 'strength' ? '重訓' : '有氧';
+    trendMetricBar.classList.toggle('hidden', type !== 'strength');
+
+    if (sessions.length === 0) {
+      trendChartWrap.innerHTML = '<div class="last-hint" style="text-align:center;padding:24px 0;">尚無資料</div>';
+      trendSessionList.innerHTML = '';
+      return;
+    }
+
+    const isStrength = type === 'strength';
+    const isVolume = isStrength && activeTrendMetric === 'volume';
+    const unit = isStrength ? 'kg' : '分';
+    const points = sessions.map((s) => ({
+      date: s.date,
+      value: isStrength ? (isVolume ? Math.round(s.volume) : s.maxWeight) : s.duration,
+      session: s,
+    }));
+
+    const values = points.map((p) => p.value);
+    const firstVal = values[0];
+    const lastVal = values[values.length - 1];
+    const bestVal = Math.max(...values);
+    const diff = Number((lastVal - firstVal).toFixed(1));
+
+    trendStat1Label.textContent = isStrength ? (isVolume ? '最高總容量' : '最高重量') : '最長時間';
+    trendStat1Val.textContent = `${bestVal.toLocaleString()} ${unit}`;
+    trendStat2Label.textContent = '最近一次';
+    trendStat2Val.textContent = `${lastVal.toLocaleString()} ${unit}`;
+    trendStat3Val.textContent =
+      points.length < 2
+        ? '首次'
+        : diff > 0
+          ? `+${diff.toLocaleString()} ${unit}`
+          : diff < 0
+            ? `${diff.toLocaleString()} ${unit}`
+            : `0 ${unit}`;
+
+    const latestPt = points[points.length - 1];
+    trendPointInfo.textContent = `${latestPt.date} · ${latestPt.value.toLocaleString()} ${unit}`;
+
+    // Build responsive SVG line chart
+    const W = 380;
+    const H = 170;
+    const padL = 42;
+    const padR = 14;
+    const padT = 14;
+    const padB = 26;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+
+    let minY = Math.min(...values);
+    let maxY = Math.max(...values);
+    if (minY === maxY) {
+      minY = Math.max(0, minY - (minY > 0 ? Math.ceil(minY * 0.15) : 5));
+      maxY = maxY + (maxY > 0 ? Math.ceil(maxY * 0.15) : 5);
+    } else {
+      const margin = (maxY - minY) * 0.12;
+      minY = Math.max(0, Math.floor(minY - margin));
+      maxY = Math.ceil(maxY + margin);
+    }
+    const spanY = maxY - minY || 1;
+    const midY = Math.round((minY + maxY) / 2);
+
+    const coords = points.map((p, i) => {
+      const x = points.length === 1 ? padL + plotW / 2 : padL + (i / (points.length - 1)) * plotW;
+      const y = padT + plotH - ((p.value - minY) / spanY) * plotH;
+      return { ...p, x, y };
+    });
+
+    const linePoints = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
+    const areaPath =
+      coords.length > 1
+        ? `M ${coords[0].x.toFixed(1)},${(padT + plotH).toFixed(1)} ` +
+          coords.map((c) => `L ${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ') +
+          ` L ${coords[coords.length - 1].x.toFixed(1)},${(padT + plotH).toFixed(1)} Z`
+        : '';
+
+    const yTicks = [
+      { val: maxY, y: padT },
+      { val: midY, y: padT + plotH / 2 },
+      { val: minY, y: padT + plotH },
+    ];
+
+    const xLabels = [];
+    if (coords.length === 1) {
+      xLabels.push({ text: coords[0].date.slice(5), x: coords[0].x, anchor: 'middle' });
+    } else {
+      xLabels.push({ text: coords[0].date.slice(5), x: padL, anchor: 'start' });
+      if (coords.length >= 3) {
+        const mid = coords[Math.floor(coords.length / 2)];
+        xLabels.push({ text: mid.date.slice(5), x: mid.x, anchor: 'middle' });
+      }
+      xLabels.push({ text: coords[coords.length - 1].date.slice(5), x: padL + plotW, anchor: 'end' });
+    }
+
+    trendChartWrap.innerHTML = `
+      <svg class="trend-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeHtml(name)}成長趨勢圖">
+        ${yTicks
+          .map(
+            (t) => `
+          <line class="trend-grid-line" x1="${padL}" y1="${t.y.toFixed(1)}" x2="${W - padR}" y2="${t.y.toFixed(1)}" />
+          <text class="trend-axis-text" x="${padL - 6}" y="${(t.y + 3).toFixed(1)}" text-anchor="end">${t.val}</text>
+        `
+          )
+          .join('')}
+        ${areaPath ? `<path class="trend-area" d="${areaPath}" />` : ''}
+        ${coords.length > 1 ? `<polyline class="trend-line" points="${linePoints}" />` : ''}
+        ${coords
+          .map(
+            (c, i) => `
+          <circle
+            class="trend-dot ${i === coords.length - 1 ? 'active' : ''}"
+            cx="${c.x.toFixed(1)}"
+            cy="${c.y.toFixed(1)}"
+            r="4"
+            data-pt-date="${c.date}"
+            data-pt-val="${c.value.toLocaleString()} ${unit}"
+          />
+        `
+          )
+          .join('')}
+        ${xLabels
+          .map(
+            (l) =>
+              `<text class="trend-axis-text" x="${l.x.toFixed(1)}" y="${H - 6}" text-anchor="${l.anchor}">${l.text}</text>`
+          )
+          .join('')}
+      </svg>
+    `;
+
+    // Render chronological sessions (newest first)
+    trendSessionList.innerHTML = [...sessions]
+      .reverse()
+      .map((s) => {
+        if (isStrength) {
+          const setsText = s.sets.map((st) => `${st.weight || 0}×${st.reps || 0}`).join(', ');
+          return `
+            <div class="trend-session-row">
+              <div class="trend-session-top">
+                <span>${s.date}</span>
+                <span>最高 ${s.maxWeight} kg · 總量 ${Math.round(s.volume).toLocaleString()} kg</span>
+              </div>
+              <div class="trend-session-sets">${escapeHtml(setsText)}</div>
+            </div>
+          `;
+        }
+        const distPart = s.distance ? ` · ${s.distance} km` : '';
+        return `
+          <div class="trend-session-row">
+            <div class="trend-session-top">
+              <span>${s.date}</span>
+              <span>${s.duration} 分鐘${distPart}</span>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
   function renderHistoryView() {
     const query = historySearch.value.trim().toLowerCase();
+
     const dates = Object.keys(workouts)
       .filter((d) => (workouts[d].exercises || []).length > 0)
       .sort()
@@ -731,9 +1054,9 @@
               detail = `${ex.duration || 0} 分${dist}`;
             }
             return `
-              <div class="history-item-row">
+              <div class="history-item-row history-item-clickable" data-trend-name="${escapeHtml(ex.name)}" data-trend-type="${ex.type}" title="查看成長趨勢">
                 <span class="history-item-name">${escapeHtml(ex.name)}</span>
-                <span class="history-item-detail">${escapeHtml(detail)}</span>
+                <span class="history-item-detail">${escapeHtml(detail)} ›</span>
               </div>
             `;
           })
@@ -778,76 +1101,8 @@
     document.getElementById('stat-month').textContent = `${monthCount} 天`;
     document.getElementById('stat-total').textContent = `${activeDates.length} 天`;
 
-    const map = new Map();
-    for (const d of activeDates.sort()) {
-      for (const ex of workouts[d].exercises) {
-        const key = `${ex.type}::${ex.name.trim()}`;
-        if (!map.has(key)) {
-          map.set(key, {
-            name: ex.name.trim(),
-            type: ex.type,
-            sessions: 0,
-            lastDate: d,
-            bestWeight: 0,
-            bestRepsAtWeight: 0,
-            bestDuration: 0,
-            bestDistance: 0,
-          });
-        }
-        const rec = map.get(key);
-        rec.sessions += 1;
-        rec.lastDate = d;
-        if (ex.type === 'strength') {
-          for (const s of ex.sets || []) {
-            const w = Number(s.weight) || 0;
-            const r = Number(s.reps) || 0;
-            if (w > rec.bestWeight || (w === rec.bestWeight && r > rec.bestRepsAtWeight)) {
-              rec.bestWeight = w;
-              rec.bestRepsAtWeight = r;
-            }
-          }
-        } else {
-          const dur = Number(ex.duration) || 0;
-          const dist = Number(ex.distance) || 0;
-          if (dur > rec.bestDuration) rec.bestDuration = dur;
-          if (dist > rec.bestDistance) rec.bestDistance = dist;
-        }
-      }
-    }
-
-    const items = Array.from(map.values()).sort((a, b) => b.sessions - a.sessions);
-    if (items.length === 0) {
-      prListEl.innerHTML = '';
-      statsEmptyEl.classList.remove('hidden');
-      return;
-    }
-
-    statsEmptyEl.classList.add('hidden');
-    prListEl.innerHTML = items
-      .map((item) => {
-        let bestText = '';
-        if (item.type === 'strength') {
-          bestText =
-            item.bestWeight > 0
-              ? `${item.bestWeight} kg × ${item.bestRepsAtWeight}`
-              : `最多 ${item.bestRepsAtWeight} 下`;
-        } else {
-          bestText =
-            item.bestDistance > 0
-              ? `${item.bestDistance} km / ${item.bestDuration} 分`
-              : `${item.bestDuration} 分鐘`;
-        }
-        return `
-          <div class="card pr-card">
-            <div>
-              <div class="pr-name">${escapeHtml(item.name)}</div>
-              <div class="pr-sub">累計 ${item.sessions} 次 · 最近 ${item.lastDate}</div>
-            </div>
-            <div class="pr-best">${escapeHtml(bestText)}</div>
-          </div>
-        `;
-      })
-      .join('');
+    const query = statsSearch.value.trim().toLowerCase();
+    renderTrendListView(query, prListEl, statsEmptyEl);
   }
 
   // ---------- View Switching ----------
@@ -1469,9 +1724,48 @@
     if (e.target === routineModal) routineModal.classList.add('hidden');
   });
 
-  // History actions
+  // History & Trend actions
   historySearch.addEventListener('input', renderHistoryView);
+  statsSearch.addEventListener('input', renderStatsView);
+
+  prListEl.addEventListener('click', (e) => {
+    const card = e.target.closest('[data-trend-name]');
+    if (!card) return;
+    openTrendModal(card.dataset.trendName, card.dataset.trendType);
+  });
+
+  document.querySelectorAll('[data-trend-metric]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activeTrendMetric = btn.dataset.trendMetric;
+      document.querySelectorAll('[data-trend-metric]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.trendMetric === activeTrendMetric);
+      });
+      renderTrendModal();
+    });
+  });
+
+  trendChartWrap.addEventListener('click', (e) => {
+    const dot = e.target.closest('.trend-dot');
+    if (!dot) return;
+    trendChartWrap.querySelectorAll('.trend-dot').forEach((d) => d.classList.remove('active'));
+    dot.classList.add('active');
+    trendPointInfo.textContent = `${dot.dataset.ptDate} · ${dot.dataset.ptVal}`;
+  });
+
+  document.getElementById('btn-close-trend-modal').addEventListener('click', () => {
+    trendModal.classList.add('hidden');
+  });
+  trendModal.addEventListener('click', (e) => {
+    if (e.target === trendModal) trendModal.classList.add('hidden');
+  });
+
   historyListEl.addEventListener('click', (e) => {
+    const trendRow = e.target.closest('[data-trend-name]');
+    if (trendRow) {
+      openTrendModal(trendRow.dataset.trendName, trendRow.dataset.trendType);
+      return;
+    }
+
     const btn = e.target.closest('[data-action]');
     if (!btn) return;
     const card = btn.closest('.history-card');
