@@ -1,0 +1,7 @@
+# Local test data (kept private, not pushed to GitHub)
+test-data.json
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/

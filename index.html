@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>FitLog — 簡約健身紀錄</title>
+  <link rel="icon" type="image/png" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="top-bar">
+      <div class="brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <h1>FitLog</h1>
+      </div>
+      <div class="top-actions">
+        <button id="btn-timer-toggle" class="icon-btn" title="組間休息計時器" aria-label="組間休息計時器">
+          <span class="timer-pill-label" id="header-timer-text">⏱️</span>
+        </button>
+        <button id="btn-theme" class="icon-btn" title="切換深淺色主題" aria-label="切換深淺色主題">🌙</button>
+        <button id="btn-settings" class="icon-btn" title="備份與設定" aria-label="備份與設定">⚙️</button>
+      </div>
+    </header>
+
+    <!-- Collapsible Rest Timer Bar -->
+    <section id="timer-bar" class="timer-bar hidden" aria-label="組間休息計時器">
+      <div class="timer-display-row">
+        <div class="timer-meta-wrap">
+          <span id="timer-display" class="timer-display">01:30</span>
+          <span id="timer-label" class="timer-context">預設組間休息</span>
+        </div>
+        <div class="timer-controls">
+          <button id="btn-timer-plus" class="btn btn-sm btn-ghost">+30秒</button>
+          <button id="btn-timer-start" class="btn btn-sm btn-primary">開始</button>
+          <button id="btn-timer-reset" class="btn btn-sm btn-ghost">重設</button>
+        </div>
+      </div>
+      <div class="timer-presets">
+        <button class="chip timer-preset" data-seconds="60">60秒</button>
+        <button class="chip timer-preset active" data-seconds="90">90秒</button>
+        <button class="chip timer-preset" data-seconds="120">2分</button>
+        <button class="chip timer-preset" data-seconds="180">3分</button>
+      </div>
+    </section>
+
+    <!-- Main Content -->
+    <main class="main-content">
+      <!-- VIEW 1: LOG WORKOUT -->
+      <section id="view-log" class="view active">
+        <!-- Date Selector -->
+        <div class="date-bar card">
+          <button id="btn-prev-day" class="icon-btn" aria-label="前一天">‹</button>
+          <div class="date-center">
+            <input type="date" id="date-picker" class="date-input" aria-label="選擇日期" />
+            <span id="date-weekday" class="date-weekday"></span>
+          </div>
+          <button id="btn-today" class="btn btn-xs btn-ghost">今天</button>
+          <button id="btn-next-day" class="icon-btn" aria-label="後一天">›</button>
+        </div>
+
+        <!-- Quick Routine Bar (shown when routines exist) -->
+        <div id="quick-routines-bar" class="card quick-routines-card hidden">
+          <div class="quick-routines-header">
+            <span class="field-label">快速套用課表</span>
+          </div>
+          <div id="quick-routine-chips" class="quick-chips"></div>
+        </div>
+
+        <!-- Quick Add Exercise -->
+        <div class="card add-card">
+          <div class="add-header">
+            <div class="segmented" role="tablist" aria-label="訓練類型">
+              <button class="seg-btn active" data-type="strength" role="tab" aria-selected="true">重訓</button>
+              <button class="seg-btn" data-type="cardio" role="tab" aria-selected="false">有氧</button>
+            </div>
+          </div>
+
+          <form id="add-exercise-form" class="add-form" autocomplete="off">
+            <input
+              type="text"
+              id="exercise-name-input"
+              class="text-input"
+              placeholder="輸入動作名稱（例如：臥推、深蹲）"
+              required
+            />
+            <button type="submit" class="btn btn-primary">新增</button>
+          </form>
+
+          <div id="quick-chips" class="quick-chips" aria-label="常用動作快速選擇"></div>
+        </div>
+
+        <!-- Today's Logged Exercises -->
+        <div id="today-exercises" class="exercise-list"></div>
+
+        <!-- Empty State -->
+        <div id="log-empty" class="empty-state hidden">
+          <p class="empty-title">這天還沒有訓練紀錄</p>
+          <p class="empty-sub">從上方選擇常用動作，或直接輸入動作名稱開始記錄。</p>
+        </div>
+
+        <!-- Daily Note -->
+        <div id="daily-note-card" class="card note-card hidden">
+          <div class="note-header">
+            <label for="daily-note-input" class="field-label">今日備註</label>
+            <button type="button" id="btn-save-day-routine" class="btn btn-xs btn-ghost">存成常用課表</button>
+          </div>
+          <textarea
+            id="daily-note-input"
+            class="textarea-input"
+            rows="2"
+            placeholder="記錄今天的狀態、感受或需要注意的地方..."
+          ></textarea>
+        </div>
+      </section>
+
+      <!-- VIEW 2: ROUTINES -->
+      <section id="view-routines" class="view">
+        <div class="routines-top">
+          <h2 class="section-title" style="margin:0;">常用課表</h2>
+          <button type="button" id="btn-new-routine" class="btn btn-sm btn-primary">+ 新增課表</button>
+        </div>
+        <div id="routines-list" class="history-list"></div>
+        <div id="routines-empty" class="empty-state hidden">
+          <p class="empty-title">還沒有常用課表</p>
+          <p class="empty-sub">建立固定課表（例如上肢日、下肢日），或從「記錄」頁直接將當天動作存成課表。</p>
+        </div>
+      </section>
+
+      <!-- VIEW 2: HISTORY -->
+      <section id="view-history" class="view">
+        <div class="card search-card">
+          <input
+            type="search"
+            id="history-search"
+            class="text-input"
+            placeholder="搜尋動作名稱或備註..."
+          />
+        </div>
+        <div id="history-list" class="history-list"></div>
+        <div id="history-empty" class="empty-state hidden">
+          <p class="empty-title">目前沒有歷史紀錄</p>
+          <p class="empty-sub">完成第一次訓練紀錄後，就會顯示在這裡。</p>
+        </div>
+      </section>
+
+      <!-- VIEW 3: STATS -->
+      <section id="view-stats" class="view">
+        <div class="stats-grid">
+          <div class="card stat-card">
+            <span class="stat-label">本週訓練</span>
+            <strong id="stat-week" class="stat-value">0 天</strong>
+          </div>
+          <div class="card stat-card">
+            <span class="stat-label">本月訓練</span>
+            <strong id="stat-month" class="stat-value">0 天</strong>
+          </div>
+          <div class="card stat-card">
+            <span class="stat-label">累計天數</span>
+            <strong id="stat-total" class="stat-value">0 天</strong>
+          </div>
+        </div>
+
+        <h2 class="section-title">各動作最佳紀錄</h2>
+        <div id="pr-list" class="pr-list"></div>
+        <div id="stats-empty" class="empty-state hidden">
+          <p class="empty-title">還沒有足夠的統計資料</p>
+          <p class="empty-sub">開始記錄訓練後，這裡會自動整理你的最佳成績。</p>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Navigation -->
+    <nav class="bottom-nav" aria-label="主導覽">
+      <button class="nav-btn active" data-view="log">
+        <span class="nav-icon">✏️</span>
+        <span class="nav-label">記錄</span>
+      </button>
+      <button class="nav-btn" data-view="routines">
+        <span class="nav-icon">📋</span>
+        <span class="nav-label">課表</span>
+      </button>
+      <button class="nav-btn" data-view="history">
+        <span class="nav-icon">📅</span>
+        <span class="nav-label">歷史</span>
+      </button>
+      <button class="nav-btn" data-view="stats">
+        <span class="nav-icon">📊</span>
+        <span class="nav-label">總覽</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Settings / Backup Modal -->
+  <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal card">
+      <div class="modal-header">
+        <h2 id="modal-title">設定與資料備份</h2>
+        <button id="btn-close-modal" class="icon-btn" aria-label="關閉">✕</button>
+      </div>
+
+      <div class="settings-section">
+        <div class="setting-row">
+          <label for="setting-auto-rest" class="setting-label">完成一組自動開始休息</label>
+          <input type="checkbox" id="setting-auto-rest" class="toggle-checkbox" />
+        </div>
+        <div class="setting-row">
+          <label for="setting-default-rest" class="setting-label">預設休息時間 (秒)</label>
+          <input type="number" id="setting-default-rest" class="num-input setting-num" min="10" max="600" step="5" value="90" />
+        </div>
+      </div>
+
+      <hr class="divider" />
+      <p class="modal-desc">所有紀錄皆儲存在你的瀏覽器本機。建議定期匯出備份。</p>
+      <div class="modal-actions">
+        <button id="btn-export-json" class="btn btn-secondary full-width">下載備份檔 (JSON)</button>
+        <button id="btn-export-csv" class="btn btn-secondary full-width">匯出試算表 (CSV)</button>
+        <label class="btn btn-secondary full-width file-label">
+          匯入備份檔 (JSON)
+          <input type="file" id="input-import-json" accept=".json,application/json" hidden />
+        </label>
+        <hr class="divider" />
+        <button id="btn-clear-all" class="btn btn-danger full-width">清除全部資料</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Per-Exercise Rest Override Modal -->
+  <div id="rest-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="rest-modal-title">
+    <div class="modal card">
+      <div class="modal-header">
+        <h2 id="rest-modal-title">設定休息時間</h2>
+        <button id="btn-close-rest-modal" class="icon-btn" aria-label="關閉">✕</button>
+      </div>
+      <p id="rest-modal-desc" class="modal-desc"></p>
+      <div class="quick-chips" id="rest-override-presets">
+        <button type="button" class="chip" data-sec="45">45秒</button>
+        <button type="button" class="chip" data-sec="60">60秒</button>
+        <button type="button" class="chip" data-sec="90">90秒</button>
+        <button type="button" class="chip" data-sec="120">2分</button>
+        <button type="button" class="chip" data-sec="150">2分30秒</button>
+        <button type="button" class="chip" data-sec="180">3分</button>
+      </div>
+      <div class="add-form">
+        <input type="number" id="rest-override-input" class="text-input" min="10" max="600" step="5" placeholder="自訂秒數（例如 120）" />
+        <button type="button" id="btn-save-rest-override" class="btn btn-primary">儲存</button>
+      </div>
+      <button type="button" id="btn-reset-rest-override" class="btn btn-ghost full-width">恢復使用預設時間</button>
+    </div>
+  </div>
+
+  <!-- Routine Editor Modal -->
+  <div id="routine-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="routine-modal-title">
+    <div class="modal modal-lg card">
+      <div class="modal-header">
+        <h2 id="routine-modal-title">新增常用課表</h2>
+        <button id="btn-close-routine-modal" class="icon-btn" aria-label="關閉">✕</button>
+      </div>
+      <div class="field-group">
+        <label for="routine-name-input" class="field-label">課表名稱</label>
+        <input type="text" id="routine-name-input" class="text-input" placeholder="例如：週一上肢、週六下肢" />
+      </div>
+
+      <div class="field-group">
+        <label class="field-label">課表動作（可設定各動作預設組數與專屬休息秒數）</label>
+        <div id="routine-exercises-editor" class="routine-editor-list"></div>
+      </div>
+
+      <div class="routine-add-row">
+        <select id="routine-add-type" class="select-input" aria-label="類型">
+          <option value="strength">重訓</option>
+          <option value="cardio">有氧</option>
+        </select>
+        <input type="text" id="routine-add-name" class="text-input" placeholder="輸入動作名稱" />
+        <button type="button" id="btn-routine-add-ex" class="btn btn-secondary btn-sm">加入</button>
+      </div>
+
+      <div class="modal-footer-row">
+        <button type="button" id="btn-cancel-routine" class="btn btn-ghost">取消</button>
+        <button type="button" id="btn-save-routine" class="btn btn-primary">儲存課表</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
