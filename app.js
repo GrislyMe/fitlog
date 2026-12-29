@@ -526,11 +526,24 @@
     }
 
     const restInfo = getExerciseRestInfo(ex);
+    const totalSets = ex.sets.length;
     const setsHtml = ex.sets
       .map(
         (s, idx) => `
         <div class="set-row ${s.done ? 'done' : ''}" data-set-idx="${idx}">
-          <span class="set-num">${idx + 1}</span>
+          <div class="set-num-cell">
+            ${
+              totalSets > 1
+                ? `<button type="button" class="move-set-btn" data-action="move-set-up" aria-label="上移這組" ${idx === 0 ? 'disabled' : ''}>▲</button>`
+                : ''
+            }
+            <span class="set-num">${idx + 1}</span>
+            ${
+              totalSets > 1
+                ? `<button type="button" class="move-set-btn" data-action="move-set-down" aria-label="下移這組" ${idx === totalSets - 1 ? 'disabled' : ''}>▼</button>`
+                : ''
+            }
+          </div>
           <input type="number" inputmode="decimal" min="0" step="0.5" class="num-input" data-field="weight" value="${s.weight}" placeholder="0" aria-label="重量" />
           <input type="number" inputmode="numeric" min="0" step="1" class="num-input" data-field="reps" value="${s.reps}" placeholder="0" aria-label="次數" />
           <button type="button" class="check-btn ${s.done ? 'checked' : ''}" data-action="toggle-set" aria-label="標記完成">✓</button>
@@ -1571,6 +1584,20 @@
     const row = e.target.closest('.set-row');
     if (!row) return;
     const setIdx = Number(row.dataset.setIdx);
+
+    if (action === 'move-set-up' && setIdx > 0) {
+      [ex.sets[setIdx - 1], ex.sets[setIdx]] = [ex.sets[setIdx], ex.sets[setIdx - 1]];
+      saveWorkouts();
+      renderLogView();
+      return;
+    }
+
+    if (action === 'move-set-down' && setIdx < ex.sets.length - 1) {
+      [ex.sets[setIdx], ex.sets[setIdx + 1]] = [ex.sets[setIdx + 1], ex.sets[setIdx]];
+      saveWorkouts();
+      renderLogView();
+      return;
+    }
 
     if (action === 'toggle-set') {
       const wasDone = ex.sets[setIdx].done;
