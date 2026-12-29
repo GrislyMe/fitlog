@@ -531,19 +531,11 @@
       .map(
         (s, idx) => `
         <div class="set-row ${s.done ? 'done' : ''}" data-set-idx="${idx}">
-          <div class="set-num-cell">
-            ${
-              totalSets > 1
-                ? `<button type="button" class="move-set-btn" data-action="move-set-up" aria-label="上移這組" ${idx === 0 ? 'disabled' : ''}>▲</button>`
-                : ''
-            }
-            <span class="set-num">${idx + 1}</span>
-            ${
-              totalSets > 1
-                ? `<button type="button" class="move-set-btn" data-action="move-set-down" aria-label="下移這組" ${idx === totalSets - 1 ? 'disabled' : ''}>▼</button>`
-                : ''
-            }
-          </div>
+          ${
+            totalSets > 1
+              ? `<div class="drag-handle" title="按住拖曳調整順序" aria-label="拖曳調整第 ${idx + 1} 組順序"><span class="drag-grip" aria-hidden="true">⋮⋮</span><span class="set-num">${idx + 1}</span></div>`
+              : `<span class="set-num">${idx + 1}</span>`
+          }
           <input type="number" inputmode="decimal" min="0" step="0.5" class="num-input" data-field="weight" value="${s.weight}" placeholder="0" aria-label="重量" />
           <input type="number" inputmode="numeric" min="0" step="1" class="num-input" data-field="reps" value="${s.reps}" placeholder="0" aria-label="次數" />
           <button type="button" class="check-btn ${s.done ? 'checked' : ''}" data-action="toggle-set" aria-label="標記完成">✓</button>
@@ -1585,20 +1577,6 @@
     if (!row) return;
     const setIdx = Number(row.dataset.setIdx);
 
-    if (action === 'move-set-up' && setIdx > 0) {
-      [ex.sets[setIdx - 1], ex.sets[setIdx]] = [ex.sets[setIdx], ex.sets[setIdx - 1]];
-      saveWorkouts();
-      renderLogView();
-      return;
-    }
-
-    if (action === 'move-set-down' && setIdx < ex.sets.length - 1) {
-      [ex.sets[setIdx], ex.sets[setIdx + 1]] = [ex.sets[setIdx + 1], ex.sets[setIdx]];
-      saveWorkouts();
-      renderLogView();
-      return;
-    }
-
     if (action === 'toggle-set') {
       const wasDone = ex.sets[setIdx].done;
       ex.sets[setIdx].done = !wasDone;
@@ -1643,6 +1621,96 @@
       saveWorkouts();
     }
   });
+
+  // Pointer-based drag-and-drop reordering for sets (supports mobile touch & desktop mouse)
+  let dragState = null;
+
+  todayExercisesEl.addEventListener('pointerdown', (e) => {
+    const handle = e.target.closest('.drag-handle');
+    if (!handle) return;
+    const row = handle.closest('.set-row');
+    const card = handle.closest('.exercise-card');
+    if (!row || !card) return;
+
+    e.preventDefault();
+    try {
+      handle.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore if pointer capture is unavailable
+    }
+
+    const rows = Array.from(card.querySelectorAll('.set-row'));
+    const startIdx = rows.indexOf(row);
+    dragState = {
+      pointerId: e.pointerId,
+      handle,
+      card,
+      row,
+      exId: card.dataset.exId,
+      startIdx,
+      currentIdx: startIdx,
+    };
+    row.classList.add('dragging');
+  });
+
+  todayExercisesEl.addEventListener('pointermove', (e) => {
+    if (!dragState || e.pointerId !== dragState.pointerId) return;
+    e.preventDefault();
+
+    const rows = Array.from(dragState.card.querySelectorAll('.set-row'));
+    const draggedRow = dragState.row;
+
+    for (const targetRow of rows) {
+      if (targetRow === draggedRow) continue;
+      const rect = targetRow.getBoundingClientRect();
+      const midY = rect.top + rect.height / 2;
+      const draggedIndex = rows.indexOf(draggedRow);
+      const targetIndex = rows.indexOf(targetRow);
+
+      if (draggedIndex < targetIndex && e.clientY > midY) {
+        targetRow.after(draggedRow);
+        break;
+      }
+      if (draggedIndex > targetIndex && e.clientY < midY) {
+        targetRow.before(draggedRow);
+        break;
+      }
+    }
+
+    const updatedRows = Array.from(dragState.card.querySelectorAll('.set-row'));
+    dragState.currentIdx = updatedRows.indexOf(draggedRow);
+    updatedRows.forEach((r, idx) => {
+      const numEl = r.querySelector('.set-num');
+      if (numEl) numEl.textContent = String(idx + 1);
+    });
+  });
+
+  function finishSetDrag(e) {
+    if (!dragState || e.pointerId !== dragState.pointerId) return;
+    const { handle, row, exId, startIdx, currentIdx } = dragState;
+    dragState = null;
+
+    row.classList.remove('dragging');
+    try {
+      handle.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore
+    }
+
+    if (startIdx !== currentIdx && currentIdx >= 0) {
+      const day = workouts[currentDate];
+      const ex = day && day.exercises.find((x) => x.id === exId);
+      if (ex && ex.sets && startIdx < ex.sets.length) {
+        const [moved] = ex.sets.splice(startIdx, 1);
+        ex.sets.splice(currentIdx, 0, moved);
+        saveWorkouts();
+      }
+    }
+    renderLogView();
+  }
+
+  todayExercisesEl.addEventListener('pointerup', finishSetDrag);
+  todayExercisesEl.addEventListener('pointercancel', finishSetDrag);
 
   // Daily note
   dailyNoteInput.addEventListener('input', () => {
