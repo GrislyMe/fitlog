@@ -1,9 +1,9 @@
-const CACHE_NAME = 'fitlog-cache-v6';
+const CACHE_NAME = 'fitlog-cache-v7';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css',
-  './app.js',
+  './styles.css?v=7',
+  './app.js?v=7',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -38,10 +38,16 @@ self.addEventListener('notificationclick', (event) => {
     })
   );
 });
+
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+  const isSameOrigin = new URL(event.request.url).origin === self.location.origin;
+  const networkReq = isSameOrigin
+    ? new Request(event.request, { cache: 'no-cache' })
+    : event.request;
+
   event.respondWith(
-    fetch(event.request)
+    fetch(networkReq)
       .then((res) => {
         if (res && res.status === 200 && res.type === 'basic') {
           const copy = res.clone();
