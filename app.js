@@ -79,6 +79,7 @@
   const timerBar = document.getElementById('timer-bar');
   const timerDisplay = document.getElementById('timer-display');
   const timerLabelEl = document.getElementById('timer-label');
+  const timerProgressFill = document.getElementById('timer-progress-fill');
   const headerTimerText = document.getElementById('header-timer-text');
   const btnTimerStart = document.getElementById('btn-timer-start');
 
@@ -288,6 +289,76 @@
     localStorage.setItem(THEME_KEY, theme);
   }
 
+  // ---------- Native Capacitor Bridge (Android Background Alarm) ----------
+  const NATIVE_TIMER_NOTIF_ID = 1001;
+  const NATIVE_TIMER_CHANNEL_ID = 'fitlog-rest-timer';
+
+  function getNativeLocalNotifications() {
+    return window.Capacitor &&
+      typeof window.Capacitor.isNativePlatform === 'function' &&
+      window.Capacitor.isNativePlatform() &&
+      window.Capacitor.Plugins &&
+      window.Capacitor.Plugins.LocalNotifications
+      ? window.Capacitor.Plugins.LocalNotifications
+      : null;
+  }
+
+  async function initNativeNotificationChannel() {
+    const ln = getNativeLocalNotifications();
+    if (!ln || typeof ln.createChannel !== 'function') return;
+    try {
+      await ln.createChannel({
+        id: NATIVE_TIMER_CHANNEL_ID,
+        name: '組間休息計時',
+        description: '健身組間休息倒數結束提醒',
+        importance: 5,
+        visibility: 1,
+        vibration: false,
+      });
+    } catch {
+      // Ignore on unsupported platforms
+    }
+  }
+
+  async function scheduleNativeRestAlarm(endTimestamp, label) {
+    const ln = getNativeLocalNotifications();
+    if (!ln || !settings.restNotification) return;
+    try {
+      const perm = await ln.checkPermissions();
+      if (perm.display !== 'granted') {
+        const req = await ln.requestPermissions();
+        if (req.display !== 'granted') return;
+      }
+      await ln.cancel({ notifications: [{ id: NATIVE_TIMER_NOTIF_ID }] });
+      await ln.schedule({
+        notifications: [
+          {
+            id: NATIVE_TIMER_NOTIF_ID,
+            title: '組間休息結束',
+            body: `${label}時間到，準備下一組！`,
+            channelId: NATIVE_TIMER_CHANNEL_ID,
+            schedule: {
+              at: new Date(endTimestamp),
+              allowWhileIdle: true,
+            },
+          },
+        ],
+      });
+    } catch {
+      // Ignore scheduling errors
+    }
+  }
+
+  async function cancelNativeRestAlarm() {
+    const ln = getNativeLocalNotifications();
+    if (!ln) return;
+    try {
+      await ln.cancel({ notifications: [{ id: NATIVE_TIMER_NOTIF_ID }] });
+    } catch {
+      // Ignore
+    }
+  }
+
   // ---------- Rest Timer ----------
   function formatTime(sec) {
     const safe = Math.max(0, Math.floor(sec));
@@ -300,6 +371,10 @@
     const text = formatTime(timerRemaining);
     timerDisplay.textContent = text;
     timerLabelEl.textContent = timerContextLabel;
+    const total = Math.max(1, timerDefaultSeconds);
+    const pct = Math.max(0, Math.min(100, (timerRemaining / total) * 100));
+    timerProgressFill.style.width = `${pct}%`;
+
     if (timerInterval) {
       headerTimerText.textContent = `⏱️ ${text}`;
       btnTimerStart.textContent = '暫停';
@@ -308,9 +383,6 @@
       btnTimerStart.textContent =
         timerRemaining < timerDefaultSeconds && timerRemaining > 0 ? '繼續' : '開始';
     }
-    document.querySelectorAll('.timer-preset').forEach((btn) => {
-      btn.classList.toggle('active', Number(btn.dataset.seconds) === timerDefaultSeconds);
-    });
   }
 
   function playBeep() {
@@ -376,7 +448,9 @@
     timerEndAt = null;
     timerRemaining = 0;
     playBeep();
-    sendRestFinishedNotification();
+    if (!getNativeLocalNotifications()) {
+      sendRestFinishedNotification();
+    }
     showToast('休息時間結束，準備下一組！');
     updateTimerUI();
   }
@@ -397,8 +471,12 @@
     if (timerRemaining <= 0) {
       timerRemaining = timerDefaultSeconds;
     }
-    requestNotificationPermissionIfNeeded();
     timerEndAt = Date.now() + timerRemaining * 1000;
+    if (getNativeLocalNotifications()) {
+      scheduleNativeRestAlarm(timerEndAt, timerContextLabel);
+    } else {
+      requestNotificationPermissionIfNeeded();
+    }
     timerInterval = setInterval(syncTimerFromClock, 250);
     updateTimerUI();
   }
@@ -411,6 +489,7 @@
       clearInterval(timerInterval);
       timerInterval = null;
       timerEndAt = null;
+      cancelNativeRestAlarm();
       updateTimerUI();
       return;
     }
@@ -424,6 +503,7 @@
     timerDefaultSeconds = seconds;
     timerRemaining = seconds;
     timerContextLabel = label;
+    cancelNativeRestAlarm();
     updateTimerUI();
   }
 
@@ -1993,18 +2073,42 @@
 
   // Timer controls
   document.getElementById('btn-timer-toggle').addEventListener('click', () => {
+    const willShow = timerBar.classList.contains('hidden');
     timerBar.classList.toggle('hidden');
+    if (willShow && !timerInterval && timerRemaining <= 0) {
+      resetTimer(settings.defaultRestSeconds, '手動組間休息');
+    }
   });
   btnTimerStart.addEventListener('click', startOrPauseTimer);
-  document.getElementById('btn-timer-reset').addEventListener('click', () => {
-    resetTimer(timerDefaultSeconds, timerContextLabel);
+  document.getElementById('btn-timer-skip').addEventListener('click', () => {
+    resetTimer(settings.defaultRestSeconds, '預設組間休息');
+    timerBar.classList.add('hidden');
+  });
+  document.getElementById('btn-timer-minus').addEventListener('click', () => {
+    if (timerEndAt) {
+      timerEndAt -= 15000;
+      const left = Math.ceil((timerEndAt - Date.now()) / 1000);
+      if (left <= 0) {
+        cancelNativeRestAlarm();
+        finishTimer();
+        return;
+      }
+      timerRemaining = left;
+      scheduleNativeRestAlarm(timerEndAt, timerContextLabel);
+    } else {
+      timerRemaining = Math.max(5, timerRemaining - 15);
+    }
+    updateTimerUI();
   });
   document.getElementById('btn-timer-plus').addEventListener('click', () => {
     if (timerEndAt) {
       timerEndAt += 30000;
       timerRemaining = Math.max(0, Math.ceil((timerEndAt - Date.now()) / 1000));
+      if (timerRemaining > timerDefaultSeconds) timerDefaultSeconds = timerRemaining;
+      scheduleNativeRestAlarm(timerEndAt, timerContextLabel);
     } else {
       timerRemaining += 30;
+      if (timerRemaining > timerDefaultSeconds) timerDefaultSeconds = timerRemaining;
     }
     updateTimerUI();
   });
@@ -2013,11 +2117,6 @@
     if (document.visibilityState === 'visible') {
       syncTimerFromClock();
     }
-  });
-  document.querySelectorAll('.timer-preset').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      resetTimer(Number(btn.dataset.seconds), '手動組間休息');
-    });
   });
 
   // Settings Modal
@@ -2152,6 +2251,7 @@
 
   // Init
   initTheme();
+  initNativeNotificationChannel();
   updateTimerUI();
   updateSyncUI('idle');
   renderLogView();

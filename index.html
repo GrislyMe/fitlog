@@ -10,7 +10,7 @@
   <link rel="icon" type="image/png" href="icons/icon-192.png" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="styles.css?v=7" />
+  <link rel="stylesheet" href="styles.css?v=8" />
 </head>
 <body>
   <div class="app-shell">
@@ -28,27 +28,6 @@
         <button id="btn-settings" class="icon-btn" title="備份與設定" aria-label="備份與設定">⚙️</button>
       </div>
     </header>
-
-    <!-- Collapsible Rest Timer Bar -->
-    <section id="timer-bar" class="timer-bar hidden" aria-label="組間休息計時器">
-      <div class="timer-display-row">
-        <div class="timer-meta-wrap">
-          <span id="timer-display" class="timer-display">01:30</span>
-          <span id="timer-label" class="timer-context">預設組間休息</span>
-        </div>
-        <div class="timer-controls">
-          <button id="btn-timer-plus" class="btn btn-sm btn-ghost">+30秒</button>
-          <button id="btn-timer-start" class="btn btn-sm btn-primary">開始</button>
-          <button id="btn-timer-reset" class="btn btn-sm btn-ghost">重設</button>
-        </div>
-      </div>
-      <div class="timer-presets">
-        <button class="chip timer-preset" data-seconds="60">60秒</button>
-        <button class="chip timer-preset active" data-seconds="90">90秒</button>
-        <button class="chip timer-preset" data-seconds="120">2分</button>
-        <button class="chip timer-preset" data-seconds="180">3分</button>
-      </div>
-    </section>
 
     <!-- Main Content -->
     <main class="main-content">
@@ -184,6 +163,25 @@
         </div>
       </section>
     </main>
+
+    <!-- Floating Bottom Rest Timer Bar -->
+    <section id="timer-bar" class="floating-timer hidden" aria-label="組間休息計時器">
+      <div class="floating-timer-progress">
+        <div id="timer-progress-fill" class="floating-timer-fill"></div>
+      </div>
+      <div class="floating-timer-body">
+        <div class="timer-meta-wrap">
+          <span id="timer-display" class="timer-display">01:30</span>
+          <span id="timer-label" class="timer-context">預設組間休息</span>
+        </div>
+        <div class="timer-controls">
+          <button id="btn-timer-minus" class="btn btn-xs btn-ghost" title="減 15 秒">-15s</button>
+          <button id="btn-timer-plus" class="btn btn-xs btn-ghost" title="加 30 秒">+30s</button>
+          <button id="btn-timer-start" class="btn btn-xs btn-primary">開始</button>
+          <button id="btn-timer-skip" class="icon-btn timer-skip-btn" title="關閉並重設" aria-label="關閉並重設">✕</button>
+        </div>
+      </div>
+    </section>
 
     <!-- Bottom Navigation -->
     <nav class="bottom-nav" aria-label="主導覽">
@@ -370,6 +368,6 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=7"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>

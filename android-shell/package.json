@@ -1,0 +1,14 @@
+{
+  "name": "fitlog-android-shell",
+  "version": "1.0.0",
+  "private": true,
+  "description": "FitLog Android thin shell loading GitHub Pages with native exact rest timer notifications",
+  "dependencies": {
+    "@capacitor/android": "^6.2.0",
+    "@capacitor/core": "^6.2.0",
+    "@capacitor/local-notifications": "^6.1.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.2.0"
+  }
+}

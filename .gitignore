@@ -1,6 +1,11 @@
 # Local test data (kept private, not pushed to GitHub)
 test-data.json
 
+# Android shell build outputs
+android-shell/node_modules/
+android-shell/android/
+*.apk
+
 # OS / Editor
 .DS_Store
 Thumbs.db

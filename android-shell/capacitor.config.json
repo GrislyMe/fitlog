@@ -1,0 +1,19 @@
+{
+  "appId": "io.github.grislyme.fitlog",
+  "appName": "FitLog",
+  "webDir": "www",
+  "server": {
+    "url": "https://grislyme.github.io/fitlog/",
+    "cleartext": false,
+    "allowNavigation": [
+      "grislyme.github.io",
+      "api.github.com",
+      "github.com"
+    ]
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "iconColor": "#3b82f6"
+    }
+  }
+}
